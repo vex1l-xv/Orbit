@@ -1,0 +1,135 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#000000">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black">
+  <meta name="referrer" content="no-referrer">
+  <title>Orbit — anime hours</title>
+  <link rel="manifest" href="./manifest.json">
+  <link rel="icon" type="image/svg+xml" href="./icons/icon.svg">
+  <link rel="apple-touch-icon" href="./icons/icon-192.png">
+  <link rel="stylesheet" href="./styles.css">
+</head>
+<body>
+  <!-- Onboarding -->
+  <section id="onboard" class="onboard" hidden>
+    <div class="onboard-top">
+      <h1>Every hour<br>you have spent<br>watching</h1>
+      <p class="meta right">counted<br>grouped<br>kept on<br>this phone</p>
+    </div>
+    <svg class="rings" viewBox="0 0 320 320" aria-hidden="true">
+      <circle cx="160" cy="160" r="156" class="disc"/>
+      <circle cx="160" cy="160" r="104" opacity=".14"/>
+      <circle cx="160" cy="160" r="96" opacity=".24"/>
+      <circle cx="160" cy="160" r="88" opacity=".36"/>
+      <circle cx="160" cy="160" r="80" opacity=".52"/>
+      <circle cx="160" cy="160" r="72" opacity=".72"/>
+      <circle cx="160" cy="160" r="64"/>
+    </svg>
+    <form id="onboardForm" class="onboard-form" autocomplete="off">
+      <label class="meta" for="onboardName">AniList username</label>
+      <input id="onboardName" class="line" name="username" placeholder="your username" autocapitalize="off" spellcheck="false" required>
+      <button class="step" type="submit"><span>STEP IN</span><span>↗</span></button>
+      <button class="ghost" type="button" data-action="settings">Or log in with AniList ↗</button>
+    </form>
+    <div class="halftone" aria-hidden="true"></div>
+  </section>
+
+  <!-- App -->
+  <div id="app" hidden>
+    <header class="top">
+      <div class="bar">
+        <div>
+          <p class="meta" id="syncMeta">never synced</p>
+          <h1 id="pageTitle">Overview</h1>
+        </div>
+        <div class="bar-actions">
+          <button class="icon-btn" id="syncBtn" data-action="sync" aria-label="Sync with AniList">
+            <svg viewBox="0 0 24 24"><path d="M20 11a8 8 0 0 0-14.9-3M4 4v4h4M4 13a8 8 0 0 0 14.9 3M20 20v-4h-4"/></svg>
+          </button>
+          <button class="icon-btn" data-action="settings" aria-label="Settings">
+            <svg viewBox="0 0 24 24"><circle cx="12" cy="8" r="4"/><path d="M4 21c1.5-4.5 4.5-6 8-6s6.500 1.500 8 6"/></svg>
+          </button>
+        </div>
+      </div>
+      <nav class="seg" role="tablist">
+        <button role="tab" data-tab="overview" aria-selected="true">Overview</button>
+        <button role="tab" data-tab="franchises" aria-selected="false">Franchises</button>
+        <button role="tab" data-tab="watching" aria-selected="false">Watching</button>
+      </nav>
+    </header>
+
+    <div class="join">
+      <main class="panel">
+        <div id="filters" class="filters" hidden>
+          <input id="q" class="line" type="search" placeholder="Search title, franchise, genre, year, tag" aria-label="Search">
+          <div class="selects">
+            <select id="fGenre" aria-label="Genre"></select>
+            <select id="fDecade" aria-label="Decade"></select>
+            <select id="fSort" aria-label="Sort"></select>
+          </div>
+          <div id="statusTabs" class="chips"></div>
+        </div>
+        <div id="view"></div>
+      </main>
+    </div>
+  </div>
+
+  <!-- Detail sheet -->
+  <dialog id="detail" class="sheet"><div id="detailBody"></div></dialog>
+
+  <!-- Settings -->
+  <dialog id="settings" class="sheet">
+    <div class="sheet-head">
+      <h2>Settings</h2>
+      <button class="icon-btn inv" data-action="close" aria-label="Close">✕</button>
+    </div>
+
+    <p class="meta">Public list (read only)</p>
+    <form id="userForm" class="row-form">
+      <input id="sUser" class="line" placeholder="AniList username" autocapitalize="off" spellcheck="false">
+      <button class="pill solid" type="submit">Load</button>
+    </form>
+
+    <p class="meta">Login (read and write)</p>
+    <p id="authState" class="muted"></p>
+    <label class="muted" for="sClient">Client ID</label>
+    <input id="sClient" class="line" inputmode="numeric" placeholder="e.g. 12345">
+    <p class="muted small">Create a client at <a href="https://anilist.co/settings/developer" target="_blank" rel="noopener">anilist.co/settings/developer</a> and set its Redirect URL to exactly:</p>
+    <code id="redirectUrl"></code>
+    <button class="step" data-action="login"><span>LOGIN WITH ANILIST</span><span>↗</span></button>
+    <details>
+      <summary>Login did not come back? Paste a token</summary>
+      <input id="sToken" class="line" type="password" placeholder="access token" autocomplete="off">
+      <button class="pill" data-action="paste-token">Use token</button>
+    </details>
+
+    <p class="meta">Options</p>
+    <label class="check"><input type="checkbox" id="oGray"> Grayscale cover art</label>
+    <label class="check"><input type="checkbox" id="oRepeat"> Count rewatches in hours</label>
+    <label class="check"><input type="checkbox" id="oStale"> Auto-refresh when cache is over 12 h old</label>
+
+    <p class="meta">Backup</p>
+    <div class="btns">
+      <button class="pill" data-action="export">Export JSON</button>
+      <button class="pill" data-action="import">Import JSON</button>
+    </div>
+    <input id="importFile" type="file" accept="application/json,.json" hidden>
+    <p class="muted small">Backups never include your login token.</p>
+
+    <p class="meta">Data</p>
+    <div class="btns">
+      <button class="pill" data-action="logout">Log out</button>
+      <button class="pill" data-action="disconnect">Disconnect and clear list</button>
+    </div>
+  </dialog>
+
+  <div id="toast" role="status" aria-live="polite"></div>
+  <noscript><p style="color:#fff;padding:24px">This app needs JavaScript.</p></noscript>
+  <script src="./app.js"></script>
+</body>
+</html>
