@@ -47,7 +47,7 @@ const idb = {
 };
 
 /* ---------- state ---------- */
-const settings = Object.assign({ username: '', clientId: '', gray: true, repeats: false, autoStale: true }, load(K.settings, {}));
+const settings = Object.assign({ username: '', clientId: '', grayCovers: false, repeats: false, autoStale: true }, load(K.settings, {}));
 let local = normalizeLocal(load(K.local, {}));
 let token = load(K.token, null);
 /* data: { user:{id,name}, entries:{mediaId:entry}, media:{mediaId:media}, syncedAt } */
@@ -482,13 +482,14 @@ function renderFilters() {
     : opts([['recent', 'Recent'], ['hours', 'Most hours'], ['year', 'Newest'], ['title', 'A–Z']], ui.sort);
   $('#statusTabs').hidden = isFr;
   $('#statusTabs').innerHTML = TABS.map(([v, l]) => `<button data-action="status" data-status="${v}" aria-selected="${ui.status === v}">${l}</button>`).join('');
+  dressSelects();
 }
 
 function render() {
   const has = !!data;
   $('#onboard').hidden = has;
   $('#app').hidden = !has;
-  document.body.classList.toggle('gray', settings.gray);
+  document.body.classList.toggle('gray', settings.grayCovers);
   if (!has) return;
   $('#pageTitle').textContent = { overview: 'Overview', franchises: 'Franchises', watching: 'Watching' }[ui.tab];
   $('#syncMeta').textContent = `${data.user.name} · ${token ? 'logged in' : 'read only'} · ${ago(data.syncedAt)}`;
@@ -500,6 +501,56 @@ function render() {
 function renderView() {
   $('#view').innerHTML = ui.tab === 'overview' ? renderOverview() : ui.tab === 'franchises' ? renderFranchises() : renderLibrary();
 }
+
+/* ---------- custom dropdowns ---------- */
+/* The real <select> stays hidden and holds the value; a button opens our own list instead of Android's. */
+const picker = document.createElement('dialog');
+picker.className = 'sheet picker';
+document.body.appendChild(picker);
+let pickerSelect = null;
+
+function dressSelects() {
+  document.querySelectorAll('select').forEach(sel => {
+    let btn = sel.previousElementSibling;
+    if (!btn?.classList.contains('dd')) {
+      btn = document.createElement('button');
+      btn.type = 'button'; btn.className = 'dd'; btn.dataset.action = 'pick';
+      btn.setAttribute('aria-haspopup', 'listbox');
+      sel.before(btn); sel.hidden = true;
+    }
+    const current = sel.options[sel.selectedIndex]?.text || '';
+    btn.textContent = current;
+    btn.setAttribute('aria-label', `${sel.getAttribute('aria-label') || pickerTitle(sel)}: ${current}`);
+    btn.disabled = sel.disabled;
+  });
+}
+const pickerTitle = sel => ({ fGenre: 'Genre', fDecade: 'Release decade', fSort: 'Sort by', mergeInto: 'Merge into' })[sel.id] || 'Status';
+
+function openPicker(btn) {
+  pickerSelect = btn.nextElementSibling;
+  const options = [...pickerSelect.options].filter(o => !(pickerSelect.id === 'mergeInto' && !o.value));
+  picker.innerHTML = `<div class="sheet-head"><h2>${pickerTitle(pickerSelect)}</h2>
+      <button type="button" class="icon-btn inv" data-action="close" aria-label="Close">✕</button></div>
+    ${options.length > 12 ? '<input class="line" type="search" id="pickerSearch" placeholder="Type to filter" aria-label="Filter options">' : ''}
+    <div role="listbox">${options.map(o => `<button type="button" role="option" class="opt" data-action="choose" data-value="${esc(o.value)}" aria-selected="${o.selected}">${esc(o.text)}</button>`).join('')}</div>`;
+  picker.showModal();
+  picker.scrollTop = 0;
+  picker.querySelector('[aria-selected=true]')?.scrollIntoView({ block: 'nearest' });
+}
+
+function choose(el) {
+  const sel = pickerSelect;
+  picker.close();
+  sel.value = el.dataset.value;
+  dressSelects();
+  sel.dispatchEvent(new Event('change', { bubbles: true }));
+}
+
+picker.addEventListener('input', ev => {
+  if (ev.target.id !== 'pickerSearch') return;
+  const q = ev.target.value.toLowerCase();
+  picker.querySelectorAll('.opt').forEach(o => { o.hidden = !o.textContent.toLowerCase().includes(q); });
+});
 
 /* ---------- detail sheet ---------- */
 let detailId = null;
@@ -543,6 +594,7 @@ function openDetail(id) {
       <button class="pill" data-action="regroup-reset">Reset to automatic</button>
     </div>
     <p style="margin-top:18px"><a class="link" href="https://anilist.co/anime/${id}" target="_blank" rel="noopener">Open on AniList ↗</a></p>`;
+  dressSelects();
   const d = $('#detail');
   if (!d.open) d.showModal();
 }
@@ -656,7 +708,7 @@ async function importJSON(file) {
     const j = JSON.parse(await file.text());
     if (j.app !== 'orbit') throw new Error('This is not an Orbit backup.');
     local = normalizeLocal(j.local); saveLocal();
-    for (const k of ['username', 'clientId', 'gray', 'repeats', 'autoStale'])
+    for (const k of ['username', 'clientId', 'grayCovers', 'repeats', 'autoStale'])
       if (typeof j.settings?.[k] === typeof settings[k]) settings[k] = j.settings[k];
     saveSettings();
     if (j.data?.entries && j.data?.media && j.data?.user) { data = sanitize(j.data); await persist(); }
@@ -701,7 +753,7 @@ function updateSettingsUI() {
   $('#sClient').value = settings.clientId;
   $('#redirectUrl').textContent = redirectUrl();
   $('#authState').textContent = token ? `Logged in as ${settings.username || 'AniList user'}.` : 'Not logged in.';
-  $('#oGray').checked = settings.gray;
+  $('#oGray').checked = settings.grayCovers;
   $('#oRepeat').checked = settings.repeats;
   $('#oStale').checked = settings.autoStale;
 }
@@ -710,6 +762,8 @@ function openSettings() { updateSettingsUI(); if (!$('#settings').open) $('#sett
 function goTab(tab) { ui.tab = tab; ui.limit = PAGE_SIZE; render(); window.scrollTo(0, 0); }
 
 const actions = {
+  pick: openPicker,
+  choose,
   settings: openSettings,
   sync,
   close: el => el.closest('dialog').close(),
@@ -817,7 +871,7 @@ document.addEventListener('change', ev => {
     return regroup('Franchises merged.');
   } else if (t.id === 'importFile') { if (t.files[0]) importJSON(t.files[0]); t.value = ''; return; }
   else if (['oGray', 'oRepeat', 'oStale'].includes(t.id)) {
-    settings[{ oGray: 'gray', oRepeat: 'repeats', oStale: 'autoStale' }[t.id]] = t.checked;
+    settings[{ oGray: 'grayCovers', oRepeat: 'repeats', oStale: 'autoStale' }[t.id]] = t.checked;
     saveSettings(); rebuild(); render(); return;
   } else if (t.id === 'sClient') { settings.clientId = t.value.trim(); saveSettings(); return; }
   else return;

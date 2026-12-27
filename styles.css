@@ -71,6 +71,16 @@ select{background:var(--g1);border-radius:99px;padding:8px 10px;font-size:12px;m
 .chips button{white-space:nowrap;padding:7px 13px;border-radius:99px;background:var(--g1);color:var(--g4);font-size:12px}
 .chips button[aria-selected=true]{background:var(--white);color:var(--black)}
 
+/* Custom dropdowns */
+.dd{display:flex;justify-content:space-between;align-items:center;gap:6px;width:100%;min-width:0;background:var(--g1);border:1px solid var(--g2);border-radius:99px;padding:9px 12px;font-size:12px;text-align:left;white-space:nowrap;overflow:hidden}
+.dd::after{content:"";width:6px;height:6px;flex:none;border:solid currentColor;border-width:0 1.5px 1.5px 0;transform:translateY(-2px) rotate(45deg)}
+label .dd{margin-top:4px;font-size:14px;padding:11px 14px;color:var(--white)}
+.picker{max-height:70dvh}
+.opt{display:flex;justify-content:space-between;align-items:center;gap:12px;width:100%;text-align:left;padding:14px;border-bottom:1px solid var(--g2);font-size:15px}
+.opt::after{content:"";width:10px;height:10px;flex:none;border-radius:50%;border:1px solid var(--g3)}
+.opt[aria-selected=true]{background:var(--white);color:var(--black);border-radius:16px 2px 16px 16px;border-bottom-color:transparent}
+.opt[aria-selected=true]::after{background:var(--black);border-color:var(--black)}
+
 /* Timeline rows */
 .timeline{list-style:none}
 .row{display:grid;grid-template-columns:18px 1fr;gap:14px;position:relative;padding-bottom:22px}
@@ -137,9 +147,24 @@ dialog{color:var(--white)}
 .onboard-top{display:flex;justify-content:space-between;gap:16px}
 .rings{display:block;width:min(100%,320px);margin:28px auto}
 .rings .disc{fill:var(--black);opacity:.9;stroke:var(--g3)}
+/* Rings leave the core, wobble outwards and fade before the edge of the sphere */
+.rings .ripple,.rings .core{transform-origin:160px 160px}
+.rings .ripple{opacity:0;animation:ripple 7.2s linear infinite;animation-delay:calc(var(--i) * -1.2s)}
+.rings .core{animation:breathe 3.6s ease-in-out infinite}
+@keyframes ripple{
+  0%{transform:rotate(0deg) scale(1,1);opacity:0}
+  10%{opacity:.8}
+  25%{transform:rotate(35deg) scale(1.36,1.28)}
+  50%{transform:rotate(70deg) scale(1.62,1.70);opacity:.4}
+  75%{transform:rotate(105deg) scale(2.02,1.94)}
+  100%{transform:rotate(140deg) scale(2.3,2.3);opacity:0}
+}
+@keyframes breathe{50%{transform:scale(1.035)}}
 .onboard-form{position:relative;z-index:1}
 .halftone{position:absolute;right:-20px;bottom:-10px;width:170px;height:120px;background-image:radial-gradient(#555 1px,transparent 1.2px);background-size:8px 8px;transform:skewX(-25deg);pointer-events:none;opacity:.6}
 
 #toast{position:fixed;left:16px;right:16px;bottom:calc(16px + env(safe-area-inset-bottom));max-width:520px;margin:auto;background:var(--white);color:var(--black);padding:12px 16px;border-radius:14px;font-size:13px;box-shadow:0 0 0 3px var(--g3);opacity:0;pointer-events:none;transition:opacity .2s;z-index:10;border:0}
 #toast.show{opacity:1}
 @media(prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
+/* With system animations off, show still rings rather than none */
+@media(prefers-reduced-motion:reduce){.rings .ripple{opacity:calc(.75 - var(--i) * .11);transform:scale(calc(1 + var(--i) * .12))}}
