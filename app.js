@@ -778,7 +778,31 @@ function updateSettingsUI() {
 }
 function openSettings() { updateSettingsUI(); if (!$('#settings').open) $('#settings').showModal(); }
 
+/* Back gesture: Overview is the root, any other tab sits one step above it. */
 function goTab(tab) {
+  if (tab === ui.tab) return showTab(tab);
+  if (tab === 'overview' && history.state?.tab) return history.back();   // popstate draws it
+  if (tab !== 'overview') history[history.state?.tab ? 'replaceState' : 'pushState']({ tab }, '');
+  showTab(tab);
+}
+window.addEventListener('popstate', () => {
+  const open = [...document.querySelectorAll('dialog[open]')].pop();
+  if (open) {   // browsers that do not close dialogs on Back by themselves
+    closeSheet(open);
+    if (ui.tab !== 'overview') history.pushState({ tab: ui.tab }, '');
+    return;
+  }
+  const tab = history.state?.tab || 'overview';
+  if (data && tab !== ui.tab) showTab(tab);
+});
+/* Android Back (and Esc) on a sheet: slide it away instead of vanishing. */
+document.addEventListener('cancel', ev => {
+  if (!ev.target.matches?.('dialog.sheet') || !ev.cancelable) return;
+  ev.preventDefault();
+  closeSheet(ev.target);
+}, true);
+
+function showTab(tab) {
   const order = ['overview', 'franchises', 'watching'];
   const direction = Math.sign(order.indexOf(tab) - order.indexOf(ui.tab));
   ui.tab = tab; ui.limit = PAGE_SIZE; render(); window.scrollTo(0, 0);
@@ -914,6 +938,7 @@ $('#q').addEventListener('input', ev => {
 /* ---------- boot ---------- */
 (async function init() {
   const freshLogin = consumeRedirect();
+  ui.tab = history.state?.tab || 'overview';   // keep your place after a reload
   try { data = (await idb.get('data')) || null; } catch { data = null; }
   rebuild(); render();
   if ('serviceWorker' in navigator) navigator.serviceWorker.register('./sw.js').catch(() => {});
