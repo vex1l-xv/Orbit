@@ -1,5 +1,5 @@
-/* Bump VERSION whenever you change any app file, or phones will keep the old copy. */
-const VERSION = 'v4';
+/* Updated files are picked up on the second open. Bump VERSION to force a full re-download. */
+const VERSION = 'v5';
 const SHELL = `orbit-shell-${VERSION}`;
 const COVERS = 'orbit-covers';
 const MAX_COVERS = 600;
@@ -27,11 +27,15 @@ self.addEventListener('fetch', event => {
   if (req.method !== 'GET') return;               // AniList GraphQL POSTs go straight to the network
   const url = new URL(req.url);
 
-  if (url.origin === self.location.origin) {      // app shell: cache first
-    event.respondWith(
-      caches.match(req, { ignoreSearch: true, cacheName: SHELL }).then(hit =>
-        hit || fetch(req).catch(() => req.mode === 'navigate' ? caches.match('./index.html', { cacheName: SHELL }) : Response.error()))
-    );
+  if (url.origin === self.location.origin) {      // app shell: cache first, then refresh the copy in the background
+    const cached = caches.open(SHELL).then(c => c.match(req, { ignoreSearch: true }));
+    const fresh = fetch(url.origin + url.pathname, { cache: 'no-cache' }).then(async res => {
+      if (res.ok) await (await caches.open(SHELL)).put(url.origin + url.pathname, res.clone());
+      return res;
+    });
+    event.waitUntil(fresh.catch(() => {}));
+    event.respondWith(cached.then(hit => hit || fresh.catch(async () =>
+      (req.mode === 'navigate' && await caches.match('./index.html', { cacheName: SHELL })) || Response.error())));
     return;
   }
 
