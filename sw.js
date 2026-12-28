@@ -1,5 +1,5 @@
 /* Updated files are picked up on the second open. Bump VERSION to force a full re-download. */
-const VERSION = 'v6';
+const VERSION = 'v7';
 const SHELL = `orbit-shell-${VERSION}`;
 const COVERS = 'orbit-covers';
 const MAX_COVERS = 600;
@@ -36,6 +36,17 @@ self.addEventListener('fetch', event => {
     event.waitUntil(fresh.catch(() => {}));
     event.respondWith(cached.then(hit => hit || fresh.catch(async () =>
       (req.mode === 'navigate' && await caches.match('./index.html', { cacheName: SHELL })) || Response.error())));
+    return;
+  }
+
+  if (url.hostname === 'fonts.googleapis.com' || url.hostname === 'fonts.gstatic.com') {   // fonts: cache first
+    event.respondWith(caches.open('orbit-fonts').then(async cache => {
+      const hit = await cache.match(req);
+      if (hit) return hit;
+      const res = await fetch(req);
+      if (res.ok) cache.put(req, res.clone());
+      return res;
+    }));
     return;
   }
 

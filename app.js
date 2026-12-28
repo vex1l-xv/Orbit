@@ -367,7 +367,7 @@ function rowHTML(id, index, active) {
       <div class="body">
         <button class="title" data-action="detail" data-id="${id}">${esc(m.title)}</button>
         <div class="sub"><span><b>${hrs(t.watched)}</b> / ${total ? hrs(t.total) : '?'}</span><span>EP ${e.progress}/${total || '?'}</span></div>
-        <div class="sub"><span>${esc(STATUS[e.status])}${m.year ? ' · ' + m.year : ''}</span><span>${dateShort(e.updatedAt)}</span></div>
+        <div class="sub"><span>${esc(STATUS[e.status])}${m.year ? ', ' + m.year : ''}</span><span>${dateShort(e.updatedAt)}</span></div>
         <div class="track-bar"><i style="width:${pct(e.progress, total || e.progress)}%"></i></div>
         ${n?.tags?.map(x => `<span class="tag">${esc(x)}</span>`).join('') || ''}
         ${n?.note ? `<p class="note">${esc(n.note)}</p>` : ''}
@@ -386,47 +386,54 @@ function renderOverview() {
     by[s] = (by[s] || 0) + t.watched;
     if (m.year && t.watched) { const d = Math.floor(m.year / 10) * 10; decades[d] = (decades[d] || 0) + t.watched; }
   }
-  const parts = [['Completed', by.COMPLETED || 0], ['Watching', (by.CURRENT || 0) + (by.REPEATING || 0)], ['On Hold', by.PAUSED || 0], ['Dropped', by.DROPPED || 0]];
-  const share = pct(watched, total);
-  const arc = (r, frac, op) => {
-    const c = 2 * Math.PI * r;
-    return `<circle class="track" cx="160" cy="160" r="${r}"/>${frac > 0 ? `<circle class="arc" cx="160" cy="160" r="${r}" opacity="${op}" stroke-dasharray="${(c * Math.min(frac, 1)).toFixed(1)} ${c.toFixed(1)}"/>` : ''}`;
-  };
-  /* Outer ring: watched vs. everything listed. Inner rings: share of your hours by status. */
-  const rings = arc(152, share / 100, 1) + parts.map((p, i) => arc(140 - i * 9, watched ? p[1] / watched : 0, 0.85 - i * 0.16)).join('');
-  const mins = Math.round(watched);
-  const top = [...franchises].sort((a, b) => b.watched - a.watched).slice(0, 5);
+  const parts = [['Completed', by.COMPLETED || 0, '#fff'], ['Watching', (by.CURRENT || 0) + (by.REPEATING || 0), '#b4b4b4'], ['On Hold', by.PAUSED || 0, '#707070'], ['Dropped', by.DROPPED || 0, '#3d3d3d']];
+
+  /* One orbit per franchise, biggest outside. The longest arc is three quarters of a turn. */
+  const top = franchises.filter(f => f.watched > 0).sort((a, b) => b.watched - a.watched).slice(0, 6);
+  const tone = i => (1 - i * 0.13).toFixed(2);
+  const rings = top.map((f, i) => {
+    const r = 152 - i * 13, c = 2 * Math.PI * r, len = (c * 0.75 * f.watched / top[0].watched).toFixed(1);
+    return `<circle class="track" cx="160" cy="160" r="${r}"/>
+      <circle class="arc o${i}" cx="160" cy="160" r="${r}" opacity="${tone(i)}" stroke-dasharray="${len} ${c.toFixed(1)}"/>
+      <circle class="hit" cx="160" cy="160" r="${r}" data-action="open-franchise" data-key="${f.key}" data-orbit="${i}"><title>${esc(f.name)}: ${hrs(f.watched)}</title></circle>`;
+  }).join('');
+
   const recent = ids.filter(id => ['CURRENT', 'REPEATING'].includes(data.entries[id].status))
     .sort((a, b) => data.entries[b].updatedAt - data.entries[a].updatedAt).slice(0, 4);
   const keys = Object.keys(decades).map(Number).sort();
   const max = Math.max(1, ...Object.values(decades));
+  const mins = Math.round(watched);
 
-  return `
-  <div class="hero">
-    <svg viewBox="0 0 320 320" aria-hidden="true">${rings}</svg>
-    <div class="hero-num">
-      <span class="meta">total watched</span>
-      <b>${int(Math.floor(watched / 60))}</b>
-      <span class="meta">hours ${mins % 60} min<br>${(watched / 1440).toFixed(1)} days</span>
+  return `<div class="ov">
+  <section class="ov-hero">
+    <div class="orbit">
+      <svg viewBox="0 0 320 320" role="img" aria-label="Hours for your biggest franchises">${rings}</svg>
+      <div class="orbit-num"><b class="figure">${int(Math.floor(watched / 60))}</b><span>hours ${mins % 60} min watched</span></div>
     </div>
-  </div>
-  <p class="meta" style="text-align:center;margin-bottom:14px">${int(mins)} minutes · ${share.toFixed(0)}% of ${hrs(total)} listed</p>
-  <div class="legend">${parts.map(p => `<div><span>${p[0]}</span><span>${hrs(p[1])}</span></div>`).join('')}</div>
-  <div class="stats">
-    <div><b>${int(ids.length)}</b><span class="meta">titles</span></div>
-    <div><b>${int(episodes)}</b><span class="meta">episodes</span></div>
-    <div><b>${int(franchises.length)}</b><span class="meta">franchises</span></div>
-  </div>
-  <div class="section"><h2>Top franchises</h2><button class="link" data-action="go" data-to="franchises">All ↗</button></div>
-  ${top.map(f => `<button class="fr" style="display:flex;gap:12px;width:100%;padding:12px 0;text-align:left;align-items:center" data-action="open-franchise" data-key="${f.key}">
-      ${thumb(data.media[f.ids[0]].cover)}
-      <span class="body"><h3>${esc(f.name)}</h3><span class="sub">${f.ids.length} title${f.ids.length > 1 ? 's' : ''}</span></span>
-      <span class="fr-hours">${hrs(f.watched)}</span></button>`).join('')}
-  <div class="section"><h2>Now</h2><button class="link" data-action="go" data-to="watching">Library ↗</button></div>
-  ${recent.length ? `<ul class="timeline">${recent.map((id, i) => rowHTML(id, i + 1, i === 0)).join('')}</ul>` : '<p class="empty">Nothing in progress.</p>'}
-  <div class="section"><h2>By release decade</h2></div>
-  <div class="decades">${keys.map(d => `<button data-action="decade" data-decade="${d}" aria-label="${d}s ${hrs(decades[d])}">
-      <span>${int(decades[d] / 60)}h</span><i style="height:${(decades[d] / max * 75).toFixed(1)}%"></i><span>${d}s</span></button>`).join('')}</div>`;
+    <p class="sum">That is <b>${(watched / 1440).toFixed(1)} days</b>, or ${int(mins)} minutes, across <b>${int(episodes)} episodes</b> and ${int(ids.length)} titles. You have seen ${pct(watched, total).toFixed(0)}% of the ${hrs(total)} on your list.</p>
+  </section>
+  <section class="ov-top">
+    <div class="section"><h2>Biggest franchises</h2><button class="link" data-action="go" data-to="franchises">All ${franchises.length}</button></div>
+    ${top.length ? `<ol class="key">${top.map((f, i) => `<li><button data-action="open-franchise" data-key="${f.key}" data-orbit="${i}">
+        <span class="ring-mark" style="opacity:${tone(i)}"></span>${thumb(data.media[f.ids[0]].cover)}
+        <span class="body"><h3>${esc(f.name)}</h3><span class="sub">${f.ids.length} title${f.ids.length > 1 ? 's' : ''}</span></span>
+        <span class="figure">${hrs(f.watched)}</span></button></li>`).join('')}</ol>` : '<p class="empty">Watch an episode to draw your first orbit.</p>'}
+  </section>
+  <section class="ov-now">
+    <div class="section"><h2>Watching now</h2><button class="link" data-action="go" data-to="watching">Library</button></div>
+    ${recent.length ? `<ul class="timeline">${recent.map((id, i) => rowHTML(id, i + 1, i === 0)).join('')}</ul>` : '<p class="empty">Nothing in progress. Start something on AniList, then sync.</p>'}
+  </section>
+  <section class="ov-split">
+    <div class="section"><h2>Where the hours went</h2></div>
+    <div class="split">${parts.filter(p => p[1]).map(p => `<i style="flex:${p[1]};background:${p[2]}"></i>`).join('')}</div>
+    <ul class="split-key">${parts.map(p => `<li><i style="background:${p[2]}"></i>${p[0]}<b>${hrs(p[1])}</b></li>`).join('')}</ul>
+  </section>
+  <section class="ov-decades">
+    <div class="section"><h2>By release decade</h2></div>
+    <div class="decades">${keys.map(d => `<button data-action="decade" data-decade="${d}" aria-label="${d}s, ${hrs(decades[d])}">
+        <span>${int(decades[d] / 60)}h</span><i style="height:${(decades[d] / max * 72).toFixed(1)}%"></i><span>${d}s</span></button>`).join('')}</div>
+  </section>
+  </div>`;
 }
 
 function franchiseHTML(f, i) {
@@ -453,7 +460,7 @@ function renderFranchises() {
   let list = franchises.filter(f => f.ids.some(matches));
   const by = { hours: (a, b) => b.watched - a.watched, recent: (a, b) => b.updated - a.updated, title: (a, b) => a.name.localeCompare(b.name), count: (a, b) => b.ids.length - a.ids.length };
   list.sort(by[ui.frSort]);
-  return list.length ? list.slice(0, ui.limit).map(franchiseHTML).join('') + moreButton(list.length) : '<p class="empty">No franchise matches.</p>';
+  return list.length ? `<div class="franchises">${list.slice(0, ui.limit).map(franchiseHTML).join('')}</div>` + moreButton(list.length) : '<p class="empty">No franchise matches.</p>';
 }
 
 function renderLibrary() {
@@ -467,8 +474,8 @@ function renderLibrary() {
   };
   list.sort(by[ui.sort]);
   if (!list.length) return '<p class="empty">Nothing here yet.</p>';
-  return `<p class="meta" style="margin-bottom:16px">${list.length} titles · ${hrs(list.reduce((s, id) => s + timeFor(id).watched, 0))}</p>
-    <ul class="timeline">${list.slice(0, ui.limit).map((id, i) => rowHTML(id, i + 1, i === 0 && ui.sort === 'recent')).join('')}</ul>${moreButton(list.length)}`;
+  return `<p class="count">${list.length} titles, ${hrs(list.reduce((s, id) => s + timeFor(id).watched, 0))} watched</p>
+    <ul class="timeline library">${list.slice(0, ui.limit).map((id, i) => rowHTML(id, i + 1, i === 0 && ui.sort === 'recent')).join('')}</ul>${moreButton(list.length)}`;
 }
 
 function renderFilters() {
@@ -496,7 +503,7 @@ function render() {
   if (arriving) enter($(has ? '#app' : '#onboard'), 0, 20);
   if (!has) return;
   $('#pageTitle').textContent = { overview: 'Overview', franchises: 'Franchises', watching: 'Watching' }[ui.tab];
-  $('#syncMeta').textContent = `${data.user.name} · ${token ? 'logged in' : 'read only'} · ${ago(data.syncedAt)}`;
+  $('#syncMeta').textContent = `${data.user.name}${token ? '' : ' (read only)'}, synced ${ago(data.syncedAt)}`;
   document.querySelectorAll('[data-tab]').forEach(b => b.setAttribute('aria-selected', b.dataset.tab === ui.tab));
   $('#filters').hidden = ui.tab === 'overview';
   if (ui.tab !== 'overview') renderFilters();
@@ -578,13 +585,13 @@ function openDetail(id) {
   const dis = token ? '' : 'disabled';
   $('#detailBody').innerHTML = `
     <div class="sheet-head">
-      <div><p class="meta" style="margin-top:0">${esc(m.format.replace('_', ' '))} · ${m.year || '—'} · ${epMinutes(m)} min/ep${m.duration ? '' : ' (estimated)'}</p><h2>${esc(m.title)}</h2></div>
+      <div><p class="meta">${esc(m.format.replace('_', ' '))} · ${m.year || '—'} · ${epMinutes(m)} min/ep${m.duration ? '' : ' (estimated)'}</p><h2>${esc(m.title)}</h2></div>
       <button class="icon-btn inv" data-action="close" aria-label="Close">✕</button>
     </div>
     <p class="num">${hrs(t.watched)} / ${totalEps(m) ? hrs(t.total) : '?'}</p>
     <p class="muted small">${esc(m.genres.join(' · '))}</p>
 
-    <p class="meta">AniList entry ${token ? '' : '(log in to edit)'}</p>
+    <h3 class="group">AniList entry ${token ? '' : '(log in to edit)'}</h3>
     <form id="editForm">
       <div class="grid2">
         <label class="muted small">Episodes<input class="line" name="progress" type="number" inputmode="numeric" min="0" max="${totalEps(m) || 10000}" value="${e.progress}" ${dis}></label>
@@ -593,16 +600,16 @@ function openDetail(id) {
       <label class="muted small">Status<select name="status" ${dis}>${Object.entries(STATUS).map(([v, l]) => `<option value="${v}"${v === e.status ? ' selected' : ''}>${l}</option>`).join('')}</select></label>
       ${token ? '<button class="step" type="submit"><span>SAVE TO ANILIST</span><span>↗</span></button>' : ''}
     </form>
-    ${e.notes ? `<p class="meta">AniList notes</p><p class="note">${esc(e.notes)}</p>` : ''}
+    ${e.notes ? `<h3 class="group">AniList notes</h3><p class="note">${esc(e.notes)}</p>` : ''}
 
-    <p class="meta">Private notes (this phone only)</p>
+    <h3 class="group">Private notes (this device only)</h3>
     <form id="noteForm">
       <textarea name="note" placeholder="Jot something down">${esc(n.note || '')}</textarea>
       <input class="line" name="tags" placeholder="Custom tags, comma separated" value="${esc((n.tags || []).join(', '))}">
       <button class="pill solid" type="submit" style="margin-top:12px">Save note</button>
     </form>
 
-    <p class="meta">Franchise: ${esc(f.name)}</p>
+    <h3 class="group">Franchise: ${esc(f.name)}</h3>
     <label class="muted small">Merge this franchise into
       <select id="mergeInto"><option value="">Choose…</option>${others.map(x => `<option value="${x.key}">${esc(x.name)}</option>`).join('')}</select>
     </label>
@@ -839,7 +846,7 @@ document.addEventListener('click', ev => {
   if (el && actions[el.dataset.action]) { ev.preventDefault(); actions[el.dataset.action](el); return; }
   if (ev.target.matches('dialog.sheet')) {   // tap on the backdrop
     const r = ev.target.getBoundingClientRect();
-    if (ev.clientY < r.top) closeSheet(ev.target);
+    if (ev.clientY < r.top || ev.clientY > r.bottom || ev.clientX < r.left || ev.clientX > r.right) closeSheet(ev.target);
   }
 });
 
@@ -877,7 +884,7 @@ document.addEventListener('submit', ev => {
     const note = fd.get('note').trim();
     const tags = fd.get('tags').split(',').map(s => s.trim()).filter(Boolean);
     if (note || tags.length) local.notes[detailId] = { note, tags }; else delete local.notes[detailId];
-    saveLocal(); renderView(); toast('Note saved on this phone.');
+    saveLocal(); renderView(); toast('Note saved on this device.');
   }
 });
 

@@ -12,15 +12,14 @@
   <link rel="manifest" href="./manifest.json">
   <link rel="icon" type="image/svg+xml" href="./icons/icon.svg">
   <link rel="apple-touch-icon" href="./icons/icon-192.png">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Montserrat:ital,wght@0,400;0,500;0,600;1,400&family=Space+Grotesk:wght@300;400;500;700&display=swap" crossorigin="anonymous">
   <link rel="stylesheet" href="./styles.css">
 </head>
 <body>
   <!-- Onboarding -->
   <section id="onboard" class="onboard" hidden>
-    <div class="onboard-top">
-      <h1>Every hour<br>you have spent<br>watching</h1>
-      <p class="meta right">counted<br>grouped<br>kept on<br>this phone</p>
-    </div>
+    <h1>Every hour you have spent watching</h1>
     <svg class="rings" viewBox="0 0 320 320" aria-hidden="true">
       <circle cx="160" cy="160" r="156" class="disc"/>
       <circle cx="160" cy="160" r="64" class="ripple" style="--i:0"/>
@@ -31,25 +30,28 @@
       <circle cx="160" cy="160" r="64" class="ripple" style="--i:5"/>
       <circle cx="160" cy="160" r="64" class="core"/>
     </svg>
-    <form id="onboardForm" class="onboard-form" autocomplete="off">
-      <label class="meta" for="onboardName">AniList username · read only</label>
-      <input id="onboardName" class="line" name="username" placeholder="your username" autocapitalize="off" spellcheck="false" required>
-      <button class="step" type="submit"><span>STEP IN</span><span>↗</span></button>
+    <div class="enter">
+      <form id="onboardForm" autocomplete="off">
+        <label for="onboardName">AniList username (read only)</label>
+        <input id="onboardName" class="line" name="username" placeholder="your username" autocapitalize="off" spellcheck="false" required>
+        <button class="step" type="submit"><span>Step in</span><span aria-hidden="true">↗</span></button>
       </form>
-    <p class="or meta">or</p>
-    <button class="login-box" type="button" data-action="login">
-      <span><b>Log in with AniList</b><small class="meta">private list · update episodes</small></span><i aria-hidden="true">↗</i>
-    </button>
+      <p class="or">or</p>
+      <button class="login-box" type="button" data-action="login">
+        <span><b>Log in with AniList</b><small>See your private list and update episodes</small></span><i aria-hidden="true">↗</i>
+      </button>
+    </div>
     <div class="halftone" aria-hidden="true"></div>
   </section>
 
   <!-- App -->
   <div id="app" hidden>
     <header class="top">
+      <p class="brand">Orbit</p>
       <div class="bar">
         <div>
-          <p class="meta" id="syncMeta">never synced</p>
           <h1 id="pageTitle">Overview</h1>
+          <p class="meta" id="syncMeta">Never synced</p>
         </div>
         <div class="bar-actions">
           <button class="icon-btn" id="syncBtn" data-action="sync" aria-label="Sync with AniList">
@@ -93,16 +95,16 @@
       <button class="icon-btn inv" data-action="close" aria-label="Close">✕</button>
     </div>
 
-    <p class="meta">Public list (read only)</p>
+    <h3 class="group">Public list (read only)</h3>
     <form id="userForm" class="row-form">
       <input id="sUser" class="line" placeholder="AniList username" autocapitalize="off" spellcheck="false">
       <button class="pill solid" type="submit">Load</button>
     </form>
 
-    <p class="meta">Login (read and write)</p>
+    <h3 class="group">Login (read and write)</h3>
     <p id="authState" class="muted"></p>
     <button class="login-box" type="button" data-action="login" id="sLogin">
-      <span><b>Log in with AniList</b><small class="meta">private list · update episodes</small></span><i aria-hidden="true">↗</i>
+      <span><b>Log in with AniList</b><small>See your private list and update episodes</small></span><i aria-hidden="true">↗</i>
     </button>
     <details>
       <summary>Login did not come back? Paste a token</summary>
@@ -110,12 +112,12 @@
       <button class="pill" data-action="paste-token">Use token</button>
     </details>
 
-    <p class="meta">Options</p>
+    <h3 class="group">Options</h3>
     <label class="check"><input type="checkbox" id="oGray"> Grayscale cover art</label>
     <label class="check"><input type="checkbox" id="oRepeat"> Count rewatches in hours</label>
     <label class="check"><input type="checkbox" id="oStale"> Auto-refresh when cache is over 12 h old</label>
 
-    <p class="meta">Backup</p>
+    <h3 class="group">Backup</h3>
     <div class="btns">
       <button class="pill" data-action="export">Export JSON</button>
       <button class="pill" data-action="import">Import JSON</button>
@@ -123,7 +125,7 @@
     <input id="importFile" type="file" accept="application/json,.json" hidden>
     <p class="muted small">Backups never include your login token.</p>
 
-    <p class="meta">Data</p>
+    <h3 class="group">Data</h3>
     <div class="btns">
       <button class="pill" data-action="logout">Log out</button>
       <button class="pill" data-action="disconnect">Disconnect and clear list</button>
