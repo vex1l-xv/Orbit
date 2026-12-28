@@ -362,7 +362,7 @@ function rowHTML(id, index, active) {
   const canAdd = token && (!total || e.progress < total);
   return `<li class="row${active ? ' active' : ''}">
     <span class="dot">${index}</span>
-    <div class="card">
+    <div class="card" data-action="detail" data-id="${id}">
       ${thumb(m.cover)}
       <div class="body">
         <button class="title" data-action="detail" data-id="${id}">${esc(m.title)}</button>
@@ -452,7 +452,7 @@ function franchiseHTML(f, i) {
 }
 const franchiseInner = f => `<ul class="timeline">${f.ids.map((id, i) => rowHTML(id, i + 1, ['CURRENT', 'REPEATING'].includes(data.entries[id].status))).join('')}</ul>
   <div class="btns"><button class="pill" data-action="rename" data-key="${f.key}">Rename</button>
-  <button class="pill" data-action="detail" data-id="${f.ids[0]}">Merge / regroup</button></div>`;
+  <button class="pill" data-action="detail" data-id="${f.ids[0]}" data-open="franchise">Merge / regroup</button></div>`;
 
 const moreButton = n => n > ui.limit ? `<button class="pill more" data-action="more">Show more (${n - ui.limit})</button>` : '';
 
@@ -576,51 +576,188 @@ picker.addEventListener('input', ev => {
   picker.querySelectorAll('.opt').forEach(o => { o.hidden = !o.textContent.toLowerCase().includes(q); });
 });
 
-/* ---------- detail sheet ---------- */
-let detailId = null;
-function openDetail(id) {
-  detailId = id;
-  const m = data.media[id], e = data.entries[id], t = timeFor(id), n = local.notes[id] || {}, f = franchiseOf.get(id);
-  const others = franchises.filter(x => x !== f).sort((a, b) => a.name.localeCompare(b.name));
-  const dis = token ? '' : 'disabled';
-  $('#detailBody').innerHTML = `
-    <div class="sheet-head">
-      <div><p class="meta">${esc(m.format.replace('_', ' '))} · ${m.year || '—'} · ${epMinutes(m)} min/ep${m.duration ? '' : ' (estimated)'}</p><h2>${esc(m.title)}</h2></div>
-      <button class="icon-btn inv" data-action="close" aria-label="Close">✕</button>
-    </div>
-    <p class="num">${hrs(t.watched)} / ${totalEps(m) ? hrs(t.total) : '?'}</p>
-    <p class="muted small">${esc(m.genres.join(' · '))}</p>
+/* ---------- anime page ---------- */
+let detailId = null, detailTab = 'about';
+const DETAIL_TABS = [['about', 'About'], ['mine', 'My list'], ['franchise', 'Franchise']];
+const INFO_TTL = 7 * 24 * 3600 * 1000;
+const Q_INFO = `query ($id: Int) { Media(id: $id, type: ANIME) {
+  description(asHtml: false) coverImage { extraLarge large } season seasonYear source averageScore
+  studios(isMain: true) { nodes { name } } tags { name rank isMediaSpoiler isGeneralSpoiler }
+  nextAiringEpisode { episode airingAt } trailer { id site }
+} }`;
+const infoCache = new Map();   // id -> fetched details, or {error}
 
-    <h3 class="group">AniList entry ${token ? '' : '(log in to edit)'}</h3>
-    <form id="editForm">
-      <div class="grid2">
-        <label class="muted small">Episodes<input class="line" name="progress" type="number" inputmode="numeric" min="0" max="${totalEps(m) || 10000}" value="${e.progress}" ${dis}></label>
-        <label class="muted small">Score (0–10)<input class="line" name="score" type="number" inputmode="decimal" min="0" max="10" step="0.1" value="${e.score ? e.score / 10 : ''}" ${dis}></label>
+const words = s => String(s || '').toLowerCase().replace(/_/g, ' ').replace(/^\w/, c => c.toUpperCase());
+const formatName = f => ({ TV: 'TV', TV_SHORT: 'TV short', OVA: 'OVA', ONA: 'ONA' })[f] || words(f);
+/* AniList descriptions carry stray HTML. Keep the line breaks, drop every tag. */
+function plainText(html) {
+  const doc = new DOMParser().parseFromString(String(html || '').replace(/\n/g, '').replace(/<br\s*\/?>/gi, '\n'), 'text/html');
+  return doc.body.textContent.replace(/\n{3,}/g, '\n\n').trim();
+}
+
+async function loadInfo(id) {
+  let info = null;
+  try { info = await idb.get('info:' + id); } catch { /* cache is optional */ }
+  if (info) { infoCache.set(id, info); paintAbout(id); }
+  if (info && Date.now() - info.at < INFO_TTL) return;
+  try {
+    const media = (await gql(Q_INFO, { id })).Media;
+    info = { ...media, at: Date.now() };
+    infoCache.set(id, info);
+    idb.set('info:' + id, info).catch(() => {});
+  } catch (err) {
+    if (info) return;
+    infoCache.set(id, { error: err.message });
+  }
+  paintAbout(id);
+}
+
+function paintAbout(id) {
+  if (detailId !== id || !$('#paneAbout')) return;
+  $('#paneAbout').innerHTML = aboutHTML(id);
+  const cover = infoCache.get(id)?.coverImage;
+  const url = cover?.extraLarge || cover?.large;
+  if (/^https:\/\//.test(url)) $('#poster').src = url;
+}
+
+function aboutHTML(id) {
+  const m = data.media[id], info = infoCache.get(id) || {};
+  const text = plainText(info.description);
+  const studio = info.studios?.nodes?.map(s => s.name).join(', ');
+  const facts = [
+    ['Format', formatName(m.format)],
+    ['Episodes', totalEps(m) || 'Unknown'],
+    ['Episode length', `${epMinutes(m)} min${m.duration ? '' : ' (estimate)'}`],
+    ['Airing', words(m.airing)],
+    ['Season', info.season ? `${words(info.season)} ${info.seasonYear || ''}` : m.year],
+    ['Studio', studio],
+    ['Source', words(info.source)],
+    ['AniList average', info.averageScore ? info.averageScore + '%' : '']
+  ].filter(f => f[1]);
+  const tags = (info.tags || []).filter(t => t.rank >= 40);
+  const spoils = t => t.isMediaSpoiler || t.isGeneralSpoiler;
+  const chip = t => `<li${spoils(t) ? ' class="spoiler" hidden' : ''}>${esc(t.name)}<span>${t.rank}%</span></li>`;
+  const next = info.nextAiringEpisode;
+  const trailer = info.trailer?.site === 'youtube' && /^[\w-]+$/.test(info.trailer.id) ? `https://youtu.be/${info.trailer.id}` : '';
+  const story = text ? `<p class="story${text.length > 420 ? ' clamp' : ''}">${esc(text)}</p>
+      ${text.length > 420 ? '<button class="link" data-action="more-story">Read more</button>' : ''}`
+    : `<p class="muted">${info.error ? esc('Could not load the description. ' + info.error) : info.at ? 'AniList has no description for this title.' : 'Loading the description…'}</p>
+      ${info.error ? `<button class="pill" data-action="retry-info">Try again</button>` : ''}`;
+
+  return `<div class="about-grid">
+    <section>
+      <h3 class="group">Story</h3>${story}
+      ${next ? `<p class="next">Episode ${next.episode} airs ${new Date(next.airingAt * 1000).toLocaleString('en-GB', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })}</p>` : ''}
+      ${m.genres.length ? `<h3 class="group">Genres</h3><ul class="genres">${m.genres.map(g => `<li>${esc(g)}</li>`).join('')}</ul>` : ''}
+      ${tags.length ? `<h3 class="group">Tags</h3><ul class="genres tags">${tags.map(chip).join('')}</ul>
+        ${tags.some(spoils) ? `<button class="link" data-action="spoilers">Show ${tags.filter(spoils).length} spoiler tags</button>` : ''}` : ''}
+    </section>
+    <section>
+      <h3 class="group">Details</h3>
+      <dl class="facts">${facts.map(([k, v]) => `<div><dt>${k}</dt><dd>${esc(v)}</dd></div>`).join('')}</dl>
+      <div class="btns">${trailer ? `<a class="pill solid" href="${trailer}" target="_blank" rel="noopener">Watch trailer</a>` : ''}
+        <a class="pill" href="https://anilist.co/anime/${id}" target="_blank" rel="noopener">Open on AniList</a></div>
+    </section>
+  </div>`;
+}
+
+function mineHTML(id) {
+  const m = data.media[id], e = data.entries[id], t = timeFor(id), n = local.notes[id] || {};
+  const dis = token ? '' : 'disabled', total = totalEps(m);
+  return `<div class="about-grid">
+    <section>
+      <div class="time">
+        <p><b class="figure">${hrs(t.watched)}</b> ${total ? 'of ' + hrs(t.total) + ' watched' : 'watched so far'}</p>
+        <div class="track-bar"><i style="width:${pct(e.progress, total || e.progress)}%"></i></div>
       </div>
-      <label class="muted small">Status<select name="status" ${dis}>${Object.entries(STATUS).map(([v, l]) => `<option value="${v}"${v === e.status ? ' selected' : ''}>${l}</option>`).join('')}</select></label>
-      ${token ? '<button class="step" type="submit"><span>SAVE TO ANILIST</span><span>↗</span></button>' : ''}
-    </form>
-    ${e.notes ? `<h3 class="group">AniList notes</h3><p class="note">${esc(e.notes)}</p>` : ''}
+      <h3 class="group">AniList entry</h3>
+      ${token ? '' : '<p class="muted">Log in to change your status, episodes or score.</p><button class="login-box" data-action="login"><span><b>Log in with AniList</b></span><i aria-hidden="true">↗</i></button>'}
+      <form id="editForm">
+        <label class="muted small">Status<select name="status" ${dis}>${Object.entries(STATUS).map(([v, l]) => `<option value="${v}"${v === e.status ? ' selected' : ''}>${l}</option>`).join('')}</select></label>
+        <label class="muted small" for="progress">Episodes watched</label>
+        <div class="stepper">
+          <button type="button" data-action="step" data-by="-1" aria-label="One episode less" ${dis}>−</button>
+          <input id="progress" name="progress" type="number" inputmode="numeric" min="0" max="${total || 10000}" value="${e.progress}" ${dis}>
+          <button type="button" data-action="step" data-by="1" aria-label="One episode more" ${dis}>+</button>
+        </div>
+        <label class="muted small">Score out of 10<input class="line" name="score" type="number" inputmode="decimal" min="0" max="10" step="0.1" value="${e.score ? e.score / 10 : ''}" ${dis}></label>
+        ${token ? '<button class="step" type="submit"><span>Save to AniList</span><span aria-hidden="true">↗</span></button>' : ''}
+      </form>
+    </section>
+    <section>
+      ${e.notes ? `<h3 class="group">AniList notes</h3><p class="note">${esc(e.notes)}</p>` : ''}
+      <h3 class="group">Private notes (this device only)</h3>
+      <form id="noteForm">
+        <textarea name="note" placeholder="Jot something down">${esc(n.note || '')}</textarea>
+        <input class="line" name="tags" placeholder="Your own tags, comma separated" value="${esc((n.tags || []).join(', '))}">
+        <button class="pill solid" type="submit" style="margin-top:14px">Save note</button>
+      </form>
+    </section>
+  </div>`;
+}
 
-    <h3 class="group">Private notes (this device only)</h3>
-    <form id="noteForm">
-      <textarea name="note" placeholder="Jot something down">${esc(n.note || '')}</textarea>
-      <input class="line" name="tags" placeholder="Custom tags, comma separated" value="${esc((n.tags || []).join(', '))}">
-      <button class="pill solid" type="submit" style="margin-top:12px">Save note</button>
-    </form>
-
-    <h3 class="group">Franchise: ${esc(f.name)}</h3>
+function franchisePaneHTML(id) {
+  const f = franchiseOf.get(id);
+  const others = franchises.filter(x => x !== f).sort((a, b) => a.name.localeCompare(b.name));
+  return `<h3 class="group">${esc(f.name)}: ${hrs(f.watched)} of ${hrs(f.total)}</h3>
+    <ul class="related">${f.ids.map(x => {
+      const m = data.media[x];
+      return `<li><button data-action="detail" data-id="${x}" data-tab-keep="1"${x === id ? ' aria-current="true"' : ''}>
+        ${thumb(m.cover)}<span class="body"><h3>${esc(m.title)}</h3><span class="sub">${esc(formatName(m.format))}${m.year ? ', ' + m.year : ''}, ${esc(STATUS[data.entries[x].status])}</span></span>
+        <span class="num">${hrs(timeFor(x).watched)}</span></button></li>`;
+    }).join('')}</ul>
+    <h3 class="group">Fix the grouping</h3>
     <label class="muted small">Merge this franchise into
       <select id="mergeInto"><option value="">Choose…</option>${others.map(x => `<option value="${x.key}">${esc(x.name)}</option>`).join('')}</select>
     </label>
     <div class="btns">
       <button class="pill" data-action="split">Split this title out</button>
       <button class="pill" data-action="regroup-reset">Reset to automatic</button>
-    </div>
-    <p style="margin-top:18px"><a class="link" href="https://anilist.co/anime/${id}" target="_blank" rel="noopener">Open on AniList ↗</a></p>`;
+    </div>`;
+}
+
+function openDetail(id, tab) {
+  const d = $('#detail'), samePage = d.open && detailId === id;
+  detailId = id;
+  if (tab) detailTab = tab;
+  const m = data.media[id];
+  $('#detailBody').innerHTML = `
+    <header class="page-head">
+      <button class="icon-btn" data-action="close" aria-label="Back">
+        <svg viewBox="0 0 24 24"><path d="M15 5l-7 7 7 7"/></svg></button>
+      <div class="hero-card">
+        ${/^https:\/\//.test(m.cover) ? `<img id="poster" class="poster" src="${esc(m.cover)}" alt="">` : '<img id="poster" class="poster" alt="">'}
+        <div>
+          <h2>${esc(m.title)}</h2>
+          ${m.romaji && m.romaji !== m.title ? `<p class="romaji">${esc(m.romaji)}</p>` : ''}
+          <p class="romaji">${esc(formatName(m.format))}${m.year ? ', ' + m.year : ''}, ${totalEps(m) || '?'} episodes</p>
+        </div>
+      </div>
+    </header>
+    <div class="page-join"><div class="page-main">
+      <nav class="seg dark" role="tablist">${DETAIL_TABS.map(([k, l]) => `<button role="tab" data-action="pane" data-pane="${k}" aria-selected="${k === detailTab}">${l}</button>`).join('')}</nav>
+      <div id="paneAbout" data-pane-body="about"${detailTab === 'about' ? '' : ' hidden'}>${aboutHTML(id)}</div>
+      <div data-pane-body="mine"${detailTab === 'mine' ? '' : ' hidden'}>${mineHTML(id)}</div>
+      <div data-pane-body="franchise"${detailTab === 'franchise' ? '' : ' hidden'}>${franchisePaneHTML(id)}</div>
+    </div></div>`;
   dressSelects();
-  const d = $('#detail');
   if (!d.open) d.showModal();
+  if (!samePage) d.scrollTop = 0;
+  paintAbout(id);
+  loadInfo(id);
+}
+
+/* Redraw after a save, unless you are in the middle of typing. */
+function refreshDetail() {
+  const d = $('#detail');
+  if (d.open && data.entries[detailId] && !d.contains(document.activeElement?.closest('input,textarea'))) openDetail(detailId);
+}
+
+function showPane(name) {
+  detailTab = name;
+  document.querySelectorAll('[data-pane]').forEach(b => b.setAttribute('aria-selected', b.dataset.pane === name));
+  document.querySelectorAll('[data-pane-body]').forEach(p => { p.hidden = p.dataset.paneBody !== name; });
+  enter(document.querySelector(`[data-pane-body="${name}"]`));
 }
 
 function regroup(message) {
@@ -638,7 +775,7 @@ function updateEntry(id, changes) {
   const e = data.entries[id];
   const before = { ...e };
   Object.assign(e, changes.local, { updatedAt: Math.floor(Date.now() / 1000) });
-  rebuild(); render();
+  rebuild(); render(); refreshDetail();
 
   let q = queues.get(id);
   if (!q) queues.set(id, q = { chain: Promise.resolve(), pending: null, confirmed: before });
@@ -657,7 +794,7 @@ function updateEntry(id, changes) {
       toast('Not saved: ' + err.message, 6000);
     }
     if (!q.pending) queues.delete(id);   // next edit starts from the latest synced entry
-    await persist(); rebuild(); render();
+    await persist(); rebuild(); render(); refreshDetail();
   });
 }
 
@@ -831,7 +968,15 @@ const actions = {
   decade: el => { ui.decade = el.dataset.decade; ui.status = 'ALL'; goTab('watching'); },
   status: el => { ui.status = el.dataset.status; ui.limit = PAGE_SIZE; renderFilters(); renderView(); enter($('#view')); },
   more: () => { ui.limit += PAGE_SIZE; renderView(); },
-  detail: el => openDetail(+el.dataset.id),
+  detail: el => openDetail(+el.dataset.id, el.dataset.tabKeep ? 'about' : el.dataset.open || 'about'),
+  pane: el => showPane(el.dataset.pane),
+  'more-story': el => { el.previousElementSibling.classList.remove('clamp'); el.remove(); },
+  spoilers: el => { document.querySelectorAll('.tags .spoiler').forEach(x => { x.hidden = false; }); el.remove(); },
+  'retry-info': () => { infoCache.delete(detailId); paintAbout(detailId); loadInfo(detailId); },
+  step: el => {
+    const input = $('#progress');
+    input.value = Math.min(+input.max, Math.max(0, (+input.value || 0) + +el.dataset.by));
+  },
   plus: el => plusOne(+el.dataset.id),
   'open-franchise': el => {
     const key = +el.dataset.key;
@@ -902,8 +1047,8 @@ document.addEventListener('submit', ev => {
     const progress = Math.max(0, Math.round(+fd.get('progress') || 0));
     const score = Math.round(Math.min(10, Math.max(0, +fd.get('score') || 0)) * 10);
     const status = fd.get('status');
+    document.activeElement?.blur();
     updateEntry(detailId, { local: { progress, score, status }, remote: { progress, scoreRaw: score, status } });
-    closeSheet($('#detail'));
   } else if (form.id === 'noteForm') {
     const note = fd.get('note').trim();
     const tags = fd.get('tags').split(',').map(s => s.trim()).filter(Boolean);
