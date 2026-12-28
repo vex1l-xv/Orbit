@@ -1,5 +1,5 @@
 /* Bump VERSION whenever you change any app file, or phones will keep the old copy. */
-const VERSION = 'v3';
+const VERSION = 'v4';
 const SHELL = `orbit-shell-${VERSION}`;
 const COVERS = 'orbit-covers';
 const MAX_COVERS = 600;

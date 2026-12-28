@@ -2,6 +2,8 @@
 'use strict';
 
 const API = 'https://graphql.anilist.co';
+/* This app's public AniList client. Its Redirect URL must match the site address. Forks: change this. */
+const CLIENT_ID = '61884';
 const STALE_MS = 12 * 3600 * 1000;
 const PAGE_SIZE = 40;
 /* Keys are prefixed because every repo on <user>.github.io shares one origin. */
@@ -47,7 +49,7 @@ const idb = {
 };
 
 /* ---------- state ---------- */
-const settings = Object.assign({ username: '', clientId: '', grayCovers: false, repeats: false, autoStale: true }, load(K.settings, {}));
+const settings = Object.assign({ username: '', grayCovers: false, repeats: false, autoStale: true }, load(K.settings, {}));
 let local = normalizeLocal(load(K.local, {}));
 let token = load(K.token, null);
 /* data: { user:{id,name}, entries:{mediaId:entry}, media:{mediaId:media}, syncedAt } */
@@ -648,14 +650,10 @@ function plusOne(id) {
 }
 
 /* ---------- auth ---------- */
-const redirectUrl = () => location.origin + location.pathname.replace(/index\.html$/, '');
-
 function login() {
-  const id = $('#sClient').value.trim();
-  if (!/^\d+$/.test(id)) return toast('Enter your numeric AniList Client ID first.');
-  settings.clientId = id; saveSettings();
+  if (!navigator.onLine) return toast('You are offline. Connect to log in.');
   save(K.pending, Date.now());
-  location.href = `https://anilist.co/api/v2/oauth/authorize?client_id=${id}&response_type=token`;
+  location.href = `https://anilist.co/api/v2/oauth/authorize?client_id=${CLIENT_ID}&response_type=token`;
 }
 
 /* Returns true if a fresh token arrived in the URL fragment. */
@@ -694,8 +692,7 @@ async function disconnect() {
 
 /* ---------- backup ---------- */
 function exportJSON() {
-  const { clientId, ...rest } = settings;
-  const blob = new Blob([JSON.stringify({ app: 'orbit', version: 1, exportedAt: new Date().toISOString(), settings: { ...rest, clientId }, local, data }, null, 1)], { type: 'application/json' });
+  const blob = new Blob([JSON.stringify({ app: 'orbit', version: 1, exportedAt: new Date().toISOString(), settings, local, data }, null, 1)], { type: 'application/json' });
   const a = document.createElement('a');
   a.href = URL.createObjectURL(blob);
   a.download = `orbit-backup-${new Date().toISOString().slice(0, 10)}.json`;
@@ -708,7 +705,7 @@ async function importJSON(file) {
     const j = JSON.parse(await file.text());
     if (j.app !== 'orbit') throw new Error('This is not an Orbit backup.');
     local = normalizeLocal(j.local); saveLocal();
-    for (const k of ['username', 'clientId', 'grayCovers', 'repeats', 'autoStale'])
+    for (const k of ['username', 'grayCovers', 'repeats', 'autoStale'])
       if (typeof j.settings?.[k] === typeof settings[k]) settings[k] = j.settings[k];
     saveSettings();
     if (j.data?.entries && j.data?.media && j.data?.user) { data = sanitize(j.data); await persist(); }
@@ -750,8 +747,7 @@ function toast(msg, ms = 2600) {
 
 function updateSettingsUI() {
   $('#sUser').value = settings.username;
-  $('#sClient').value = settings.clientId;
-  $('#redirectUrl').textContent = redirectUrl();
+  $('#sLogin').hidden = !!token;
   $('#authState').textContent = token ? `Logged in as ${settings.username || 'AniList user'}.` : 'Not logged in.';
   $('#oGray').checked = settings.grayCovers;
   $('#oRepeat').checked = settings.repeats;
@@ -873,8 +869,7 @@ document.addEventListener('change', ev => {
   else if (['oGray', 'oRepeat', 'oStale'].includes(t.id)) {
     settings[{ oGray: 'grayCovers', oRepeat: 'repeats', oStale: 'autoStale' }[t.id]] = t.checked;
     saveSettings(); rebuild(); render(); return;
-  } else if (t.id === 'sClient') { settings.clientId = t.value.trim(); saveSettings(); return; }
-  else return;
+  } else return;
   ui.limit = PAGE_SIZE; renderView();
 });
 

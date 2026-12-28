@@ -32,11 +32,14 @@
       <circle cx="160" cy="160" r="64" class="core"/>
     </svg>
     <form id="onboardForm" class="onboard-form" autocomplete="off">
-      <label class="meta" for="onboardName">AniList username</label>
+      <label class="meta" for="onboardName">AniList username · read only</label>
       <input id="onboardName" class="line" name="username" placeholder="your username" autocapitalize="off" spellcheck="false" required>
       <button class="step" type="submit"><span>STEP IN</span><span>↗</span></button>
-      <button class="ghost" type="button" data-action="settings">Or log in with AniList ↗</button>
-    </form>
+      </form>
+    <p class="or meta">or</p>
+    <button class="login-box" type="button" data-action="login">
+      <span><b>Log in with AniList</b><small class="meta">private list · update episodes</small></span><i aria-hidden="true">↗</i>
+    </button>
     <div class="halftone" aria-hidden="true"></div>
   </section>
 
@@ -98,11 +101,9 @@
 
     <p class="meta">Login (read and write)</p>
     <p id="authState" class="muted"></p>
-    <label class="muted" for="sClient">Client ID</label>
-    <input id="sClient" class="line" inputmode="numeric" placeholder="e.g. 12345">
-    <p class="muted small">Create a client at <a href="https://anilist.co/settings/developer" target="_blank" rel="noopener">anilist.co/settings/developer</a> and set its Redirect URL to exactly:</p>
-    <code id="redirectUrl"></code>
-    <button class="step" data-action="login"><span>LOGIN WITH ANILIST</span><span>↗</span></button>
+    <button class="login-box" type="button" data-action="login" id="sLogin">
+      <span><b>Log in with AniList</b><small class="meta">private list · update episodes</small></span><i aria-hidden="true">↗</i>
+    </button>
     <details>
       <summary>Login did not come back? Paste a token</summary>
       <input id="sToken" class="line" type="password" placeholder="access token" autocomplete="off">
