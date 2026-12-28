@@ -1,5 +1,5 @@
 /* Updated files are picked up on the second open. Bump VERSION to force a full re-download. */
-const VERSION = 'v5';
+const VERSION = 'v6';
 const SHELL = `orbit-shell-${VERSION}`;
 const COVERS = 'orbit-covers';
 const MAX_COVERS = 600;

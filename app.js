@@ -489,9 +489,11 @@ function renderFilters() {
 
 function render() {
   const has = !!data;
+  const arriving = has ? $('#app').hidden : $('#onboard').hidden;
   $('#onboard').hidden = has;
   $('#app').hidden = !has;
   document.body.classList.toggle('gray', settings.grayCovers);
+  if (arriving) enter($(has ? '#app' : '#onboard'), 0, 20);
   if (!has) return;
   $('#pageTitle').textContent = { overview: 'Overview', franchises: 'Franchises', watching: 'Watching' }[ui.tab];
   $('#syncMeta').textContent = `${data.user.name} · ${token ? 'logged in' : 'read only'} · ${ago(data.syncedAt)}`;
@@ -503,6 +505,19 @@ function render() {
 function renderView() {
   $('#view').innerHTML = ui.tab === 'overview' ? renderOverview() : ui.tab === 'franchises' ? renderFranchises() : renderLibrary();
 }
+
+/* ---------- motion ---------- */
+const EASE = 'cubic-bezier(.2,.8,.2,1)';
+function enter(el, x = 0, y = 14) {
+  el?.animate([{ opacity: 0, transform: `translate(${x}px,${y}px)` }, { opacity: 1, transform: 'none' }], { duration: 340, easing: EASE });
+}
+function closeSheet(d) {
+  if (!d.open || d.classList.contains('closing')) return;
+  d.classList.add('closing');
+  setTimeout(() => { d.classList.remove('closing'); d.close(); }, 200);
+}
+/* Coming back from AniList with the Back button must not show a faded-out page. */
+window.addEventListener('pageshow', () => document.body.getAnimations().forEach(x => x.cancel()));
 
 /* ---------- custom dropdowns ---------- */
 /* The real <select> stays hidden and holds the value; a button opens our own list instead of Android's. */
@@ -542,7 +557,7 @@ function openPicker(btn) {
 
 function choose(el) {
   const sel = pickerSelect;
-  picker.close();
+  closeSheet(picker);
   sel.value = el.dataset.value;
   dressSelects();
   sel.dispatchEvent(new Event('change', { bubbles: true }));
@@ -653,7 +668,8 @@ function plusOne(id) {
 function login() {
   if (!navigator.onLine) return toast('You are offline. Connect to log in.');
   save(K.pending, Date.now());
-  location.href = `https://anilist.co/api/v2/oauth/authorize?client_id=${CLIENT_ID}&response_type=token`;
+  document.body.animate([{ opacity: 1 }, { opacity: 0, transform: 'scale(.97)' }], { duration: 240, easing: 'ease-in', fill: 'forwards' });
+  setTimeout(() => { location.href = `https://anilist.co/api/v2/oauth/authorize?client_id=${CLIENT_ID}&response_type=token`; }, 240);
 }
 
 /* Returns true if a fresh token arrived in the URL fragment. */
@@ -687,7 +703,7 @@ async function disconnect() {
   settings.username = ''; saveSettings();
   data = null;
   await idb.del('data').catch(() => {});
-  rebuild(); $('#settings').close(); render();
+  rebuild(); closeSheet($('#settings')); render();
 }
 
 /* ---------- backup ---------- */
@@ -755,14 +771,20 @@ function updateSettingsUI() {
 }
 function openSettings() { updateSettingsUI(); if (!$('#settings').open) $('#settings').showModal(); }
 
-function goTab(tab) { ui.tab = tab; ui.limit = PAGE_SIZE; render(); window.scrollTo(0, 0); }
+function goTab(tab) {
+  const order = ['overview', 'franchises', 'watching'];
+  const direction = Math.sign(order.indexOf(tab) - order.indexOf(ui.tab));
+  ui.tab = tab; ui.limit = PAGE_SIZE; render(); window.scrollTo(0, 0);
+  enter($('#filters'), direction * 28, direction ? 0 : 14);
+  enter($('#view'), direction * 28, direction ? 0 : 14);
+}
 
 const actions = {
   pick: openPicker,
   choose,
   settings: openSettings,
   sync,
-  close: el => el.closest('dialog').close(),
+  close: el => closeSheet(el.closest('dialog')),
   login,
   logout: () => logout(false),
   disconnect,
@@ -772,11 +794,11 @@ const actions = {
     const t = $('#sToken').value.trim();
     if (!t) return;
     token = t; save(K.token, t); $('#sToken').value = '';
-    updateSettingsUI(); $('#settings').close(); sync();
+    updateSettingsUI(); closeSheet($('#settings')); sync();
   },
   go: el => goTab(el.dataset.to),
   decade: el => { ui.decade = el.dataset.decade; ui.status = 'ALL'; goTab('watching'); },
-  status: el => { ui.status = el.dataset.status; ui.limit = PAGE_SIZE; renderFilters(); renderView(); },
+  status: el => { ui.status = el.dataset.status; ui.limit = PAGE_SIZE; renderFilters(); renderView(); enter($('#view')); },
   more: () => { ui.limit += PAGE_SIZE; renderView(); },
   detail: el => openDetail(+el.dataset.id),
   plus: el => plusOne(+el.dataset.id),
@@ -809,13 +831,15 @@ const actions = {
 };
 
 document.addEventListener('click', ev => {
+  const summary = ev.target.closest('details.fr > summary');
+  if (summary) summary.parentElement.dataset.tapped = '1';
   const tab = ev.target.closest('[data-tab]');
   if (tab) return goTab(tab.dataset.tab);
   const el = ev.target.closest('[data-action]');
   if (el && actions[el.dataset.action]) { ev.preventDefault(); actions[el.dataset.action](el); return; }
   if (ev.target.matches('dialog.sheet')) {   // tap on the backdrop
     const r = ev.target.getBoundingClientRect();
-    if (ev.clientY < r.top) ev.target.close();
+    if (ev.clientY < r.top) closeSheet(ev.target);
   }
 });
 
@@ -828,6 +852,7 @@ document.addEventListener('toggle', ev => {
     ui.open.add(key);
     const f = franchises.find(x => x.key === key);
     if (f) d.querySelector('.fr-inner').innerHTML = franchiseInner(f);
+    if (d.dataset.tapped) { delete d.dataset.tapped; enter(d.querySelector('.fr-inner'), 0, -10); }
   } else ui.open.delete(key);
 }, true);
 
@@ -840,14 +865,14 @@ document.addEventListener('submit', ev => {
     if (token) return toast('You are logged in. Log out to view a different username.');
     if (name !== settings.username) data = null;
     settings.username = name; saveSettings();
-    if ($('#settings').open) $('#settings').close();
+    closeSheet($('#settings'));
     render(); sync();
   } else if (form.id === 'editForm') {
     const progress = Math.max(0, Math.round(+fd.get('progress') || 0));
     const score = Math.round(Math.min(10, Math.max(0, +fd.get('score') || 0)) * 10);
     const status = fd.get('status');
     updateEntry(detailId, { local: { progress, score, status }, remote: { progress, scoreRaw: score, status } });
-    $('#detail').close();
+    closeSheet($('#detail'));
   } else if (form.id === 'noteForm') {
     const note = fd.get('note').trim();
     const tags = fd.get('tags').split(',').map(s => s.trim()).filter(Boolean);
